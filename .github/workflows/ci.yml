@@ -1,0 +1,139 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  # ─────────────────────────────────────────────
+  # 1. Lint + format check
+  #    Fast, no compilation. Fails early on style.
+  # ─────────────────────────────────────────────
+  lint:
+    name: Lint & Format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-lint-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-lint-
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy (deny warnings)
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
+  # ─────────────────────────────────────────────
+  # 2. Full test suite — Linux + macOS
+  #    Covers algorithmic correctness on stable
+  #    and MSRV (1.75: minimum for polars 0.46).
+  # ─────────────────────────────────────────────
+  test:
+    name: Test (${{ matrix.os }} / Rust ${{ matrix.rust }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            rust: stable
+          - os: macos-latest
+            rust: stable
+          - os: ubuntu-latest
+            rust: "1.75"   # MSRV: polars 0.46 requires 1.75+
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.rust }}
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-test-${{ matrix.rust }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-test-${{ matrix.rust }}-
+
+      - name: Run full test suite
+        run: cargo test --all-targets
+        # Benchmark test is #[ignore] — not run here.
+        # Run manually: cargo test --release --test bench_1m -- --ignored --nocapture
+
+  # ─────────────────────────────────────────────
+  # 3. Windows — compile + smoke only
+  #    Risk surface is rusqlite (bundled C compile)
+  #    and polars linking, not algorithm correctness.
+  #    Runs in parallel with test, not blocked by it.
+  # ─────────────────────────────────────────────
+  windows-smoke:
+    name: Windows (compile + smoke)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: windows-cargo-release-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: windows-cargo-release-
+
+      - name: Build release binary
+        run: cargo build --release
+
+      - name: Smoke-test — version + help
+        run: |
+          cargo run --release -- --version
+          cargo run --release -- --help
+
+      - name: Smoke-test — diff two fixtures
+        # Verifies binary executes against real CSV files.
+        # Uses --format json so output is machine-parseable if needed.
+        run: >
+          cargo run --release --
+          tests/fixtures/a_base.csv
+          tests/fixtures/b_modified.csv
+          --format json
+          --summary-only
+
+  # ─────────────────────────────────────────────
+  # 4. Security audit
+  #    Cargo.lock must be committed (binary crate).
+  # ─────────────────────────────────────────────
+  audit:
+    name: Security audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: rustsec/audit-check@v2.0.0
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}

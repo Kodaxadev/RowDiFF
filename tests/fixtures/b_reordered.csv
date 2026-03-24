@@ -1,0 +1,11 @@
+score,email,name,user_id,age
+85.5,alice@example.com,Alice,1,30
+92.0,bob@example.com,Bob,2,25
+78.3,carol@example.com,Carol,3,28
+91.2,dave@example.com,Dave,4,35
+88.7,eve@example.com,Eve,5,22
+76.1,frank@example.com,Frank,6,31
+95.0,grace@example.com,Grace,7,27
+82.4,hank@example.com,Hank,8,33
+89.6,ivy@example.com,Ivy,9,29
+73.8,jack@example.com,Jack,10,26
